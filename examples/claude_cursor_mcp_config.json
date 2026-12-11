@@ -35,6 +35,24 @@
       "headers": {
         "Authorization": "Bearer ${APIFY_API_TOKEN}"
       }
+    },
+    "krelve-google-news": {
+      "url": "https://krelve--google-news-realtime-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    },
+    "krelve-app-store": {
+      "url": "https://krelve--app-store-aso-reviews-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    },
+    "krelve-douyin-data": {
+      "url": "https://krelve--douyin-data-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
     }
   }
 }
