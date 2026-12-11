@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/shopify-store-intel-mcp",
   "title": "Krelve Shopify Store Intel MCP",
   "description": "Pure-HTTP Shopify MCP for product catalogs, 42+ app fingerprints, pricing stats & contacts.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -21,6 +21,15 @@
           "isSecret": true,
           "placeholder": "Bearer apify_api_..."
         }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-hTiHesVvRaDf0tiZv-tVjxfleg4f-shopify.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
       ]
     }
   ]

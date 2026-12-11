@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/douyin-data-mcp",
   "title": "Krelve Douyin Data MCP",
   "description": "Zero-browser pure-Python a_bogus MCP for Douyin videos, hot boards, creators, comments & live.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -21,6 +21,15 @@
           "isSecret": true,
           "placeholder": "Bearer apify_api_..."
         }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-c49X7Z7MEeas1OHfR-W99wOuE6wB-douyin.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
       ]
     }
   ]

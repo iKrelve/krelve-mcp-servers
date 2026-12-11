@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/1688-sourcing-image-search-mcp",
   "title": "Krelve 1688 Wholesale Sourcing & Reverse Image Search MCP",
   "description": "Pure-HTTP 1688.com MCP for keyword sourcing, reverse image factory search, SKUs & FBA dimensions.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -21,6 +21,15 @@
           "isSecret": true,
           "placeholder": "Bearer apify_api_..."
         }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-KdZc2sjwO6FtJdmu9-9phu3JvQ84-sourcing1688.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
       ]
     }
   ]

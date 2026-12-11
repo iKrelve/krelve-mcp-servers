@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/youtube-transcript-fast-mcp",
   "title": "Krelve YouTube Transcript Fast MCP",
   "description": "Zero-browser Innertube MCP for YouTube transcripts, SRT captions, chapters & translation.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -21,6 +21,15 @@
           "isSecret": true,
           "placeholder": "Bearer apify_api_..."
         }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-9mG8Me2lJoqrVriC2-4MlpjjyuUG-youtube.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
       ]
     }
   ]

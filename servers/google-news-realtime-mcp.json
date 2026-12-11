@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/google-news-realtime-mcp",
   "title": "Krelve Google News Real-Time MCP",
   "description": "Pure-HTTP Google News MCP for 30+ countries, time windows, topic feeds & PR velocity pulse.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -21,6 +21,15 @@
           "isSecret": true,
           "placeholder": "Bearer apify_api_..."
         }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-89K7PdOovbNKf1wW3-D5oQ4s7Tar-news.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
       ]
     }
   ]

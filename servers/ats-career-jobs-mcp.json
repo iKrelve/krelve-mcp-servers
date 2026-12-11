@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/ats-career-jobs-mcp",
   "title": "Krelve ATS Career Jobs MCP",
   "description": "Pure-HTTP MCP for Greenhouse, Lever, Ashby, SmartRecruiters & Workable jobs with salaries.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -21,6 +21,15 @@
           "isSecret": true,
           "placeholder": "Bearer apify_api_..."
         }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-90KEMCMLDdGBA3Nd9-hDkwvaU5RB-ats.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
       ]
     }
   ]

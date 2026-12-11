@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/bilibili-data-mcp",
   "title": "Krelve Bilibili Data MCP",
   "description": "Zero-login WBI-signed MCP for Bilibili video search, trending radar, comments & danmaku.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -21,6 +21,15 @@
           "isSecret": true,
           "placeholder": "Bearer apify_api_..."
         }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-S8dRcsuvbhuAmZHV8-ObNJsz8tjf-bilibili.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
       ]
     }
   ]
