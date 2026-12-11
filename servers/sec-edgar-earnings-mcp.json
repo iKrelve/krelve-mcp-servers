@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/sec-edgar-earnings-mcp",
   "title": "Krelve SEC EDGAR Financials MCP",
   "description": "Official US SEC EDGAR MCP for XBRL financials, FCF/margins, 10-K/10-Q/Form 4 & EFTS search.",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"

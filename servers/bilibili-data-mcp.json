@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/bilibili-data-mcp",
   "title": "Krelve Bilibili Data MCP",
   "description": "Zero-login WBI-signed MCP for Bilibili video search, trending radar, comments & danmaku.",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"

@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/youtube-transcript-fast-mcp",
   "title": "Krelve YouTube Transcript Fast MCP",
   "description": "Zero-browser Innertube MCP for YouTube transcripts, SRT captions, chapters & translation.",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"

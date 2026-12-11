@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/shopify-store-intel-mcp",
   "title": "Krelve Shopify Store Intel MCP",
   "description": "Pure-HTTP Shopify MCP for product catalogs, 42+ app fingerprints, pricing stats & contacts.",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"

@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/chrome-web-store-mcp",
   "title": "Krelve Chrome Web Store Intel MCP",
   "description": "Remote MCP for Chrome extension user counts, ratings, dev emails, MV3 manifests & audits.",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"

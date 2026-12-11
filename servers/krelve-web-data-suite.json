@@ -3,7 +3,7 @@
   "name": "io.github.iKrelve/krelve-web-data-mcp",
   "title": "Krelve Web Data MCP Suite (6 Tools)",
   "description": "6 pure-HTTP data tools (ATS jobs, Shopify, YouTube, SEC EDGAR, Chrome Store, Bilibili).",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
