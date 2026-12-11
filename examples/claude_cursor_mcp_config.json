@@ -1,0 +1,40 @@
+{
+  "mcpServers": {
+    "krelve-ats-jobs": {
+      "url": "https://krelve--ats-career-jobs-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    },
+    "krelve-shopify-intel": {
+      "url": "https://krelve--shopify-store-intel-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    },
+    "krelve-bilibili-data": {
+      "url": "https://krelve--bilibili-data-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    },
+    "krelve-youtube-transcript": {
+      "url": "https://krelve--youtube-transcript-fast-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    },
+    "krelve-sec-edgar": {
+      "url": "https://krelve--sec-edgar-earnings-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    },
+    "krelve-chrome-web-store": {
+      "url": "https://krelve--chrome-web-store-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${APIFY_API_TOKEN}"
+      }
+    }
+  }
+}

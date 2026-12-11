@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.iKrelve/ats-career-jobs-mcp",
+  "title": "Krelve ATS Career Jobs MCP",
+  "description": "Pure-HTTP MCP for Greenhouse, Lever, Ashby, SmartRecruiters & Workable jobs with salaries.",
+  "version": "1.0.0",
+  "repository": {
+    "url": "https://github.com/iKrelve/krelve-mcp-servers",
+    "source": "github"
+  },
+  "websiteUrl": "https://apify.com/krelve/ats-career-jobs-mcp",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://krelve--ats-career-jobs-mcp.apify.actor/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Apify API token in Bearer format (free $5/mo credit at console.apify.com)",
+          "isRequired": true,
+          "isSecret": true,
+          "placeholder": "Bearer apify_api_..."
+        }
+      ]
+    }
+  ]
+}
