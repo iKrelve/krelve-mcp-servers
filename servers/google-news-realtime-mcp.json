@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.iKrelve/google-news-realtime-mcp",
+  "title": "Krelve Google News Real-Time MCP",
+  "description": "Pure-HTTP Google News MCP for 30+ countries, time windows, topic feeds & PR velocity pulse.",
+  "version": "1.2.0",
+  "repository": {
+    "url": "https://github.com/iKrelve/krelve-mcp-servers",
+    "source": "github"
+  },
+  "websiteUrl": "https://apify.com/krelve/google-news-realtime-mcp",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://krelve--google-news-realtime-mcp.apify.actor/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Apify API token in Bearer format (free $5/mo credit at console.apify.com)",
+          "isRequired": true,
+          "isSecret": true,
+          "placeholder": "Bearer apify_api_..."
+        }
+      ]
+    }
+  ]
+}

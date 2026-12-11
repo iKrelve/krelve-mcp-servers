@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.iKrelve/app-store-aso-reviews-mcp",
+  "title": "Krelve Apple App Store Reviews & ASO MCP",
+  "description": "Official Apple iTunes/RSS MCP for iOS reviews, ASO keyword ranks & pain-point audits.",
+  "version": "1.2.0",
+  "repository": {
+    "url": "https://github.com/iKrelve/krelve-mcp-servers",
+    "source": "github"
+  },
+  "websiteUrl": "https://apify.com/krelve/app-store-aso-reviews-mcp",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://krelve--app-store-aso-reviews-mcp.apify.actor/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Apify API token in Bearer format (free $5/mo credit at console.apify.com)",
+          "isRequired": true,
+          "isSecret": true,
+          "placeholder": "Bearer apify_api_..."
+        }
+      ]
+    }
+  ]
+}

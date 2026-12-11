@@ -97,3 +97,7 @@ MIT © [Krelve Studio](https://apify.com/krelve)
 | **SEC EDGAR Financials** | NVDA (US-GAAP USD), TSM (20-F IFRS USD), ASML (20-F EUR), JPM | $0.00011 | Single-currency consistency across 10-K & 20-F filings |
 | **Chrome Web Store Intel** | Live search (`json viewer`) + MV3 manifest audit | $0.00015 | Exact user counts, dev emails & permission lists |
 | **Bilibili Data** | WBI search + hot comments + XML danmaku | $0.00018 | Auto-fallback to legacy reply API & optional proxy on `-412` |
+
+### Wave 3 Additions (Dec 2026 — TDQS Grade A Day 1)
+- **Google News Real-Time MCP** (`io.github.iKrelve/google-news-realtime-mcp`) — `https://krelve--google-news-realtime-mcp.apify.actor/mcp` ([Apify Store](https://apify.com/krelve/google-news-realtime-mcp))
+- **Apple App Store Reviews & ASO MCP** (`io.github.iKrelve/app-store-aso-reviews-mcp`) — `https://krelve--app-store-aso-reviews-mcp.apify.actor/mcp` ([Apify Store](https://apify.com/krelve/app-store-aso-reviews-mcp))
