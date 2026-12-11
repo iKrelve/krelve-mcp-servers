@@ -2,94 +2,109 @@
 name: shopify-competitor-teardown
 description: >-
   Run a complete DTC e-commerce competitor teardown and B2B lead audit for any Shopify store
-  domain(s). Extracts product catalogs, pricing quartiles, discount ratios, 42+ installed Shopify
-  app fingerprints (Klaviyo, Gorgias, Recharge, Triple Whale, Judge.me, etc.), theme info, support
-  emails, and social handles using Krelve Shopify Store Intel MCP, then outputs a structured
-  Competitor & Tech-Stack Teardown Report.
+  domain(s). Works completely standalone by reading public /products.json catalogs, storefront HTML
+  script fingerprints (35+ Shopify apps), themes, and public contact pages, with optional support
+  for faster batch MCP servers. Outputs a structured Competitor & Tech-Stack Teardown Report.
 license: MIT
 metadata:
   author: krelve
-  version: "1.0.0"
-  summary: Audit any Shopify store's pricing, catalog, 42+ app stack, discounts, and contact leads in seconds without headless browsers.
-  tags: ecommerce, shopify, competitor-analysis, lead-generation, saas-sales, mcp
+  version: "1.1.0"
+  summary: Audit any Shopify store's pricing quartiles, discounts, 35+ installed apps, theme, and contact leads using public storefront data.
+  tags: ecommerce, shopify, competitor-analysis, lead-generation, saas-sales, dtc
   use_cases: Teardown DTC competitors, qualify Shopify B2B agency leads, audit installed retention and marketing apps, track product discounts and price tiers
 ---
 
 # Shopify DTC Store & App Stack Teardown
 
-Turn any list of Shopify store domains (such as `allbirds.com`, `ridge.com`, `gymshark.com`, `colourpop.com`) into a **full DTC Competitor & Tech-Stack Teardown Report** — covering catalog pricing quartiles, discounting strategy, **42+ installed Shopify app fingerprints**, theme architecture, and verified contact leads.
+Turn any Shopify storefront domain (such as `allbirds.com`, `ridge.com`, `gymshark.com`, or `colourpop.com`) into a **full DTC Competitor & Tech-Stack Teardown Report** — covering catalog pricing quartiles, discounting strategy, **35+ installed Shopify app fingerprints**, theme architecture, and verified public contact leads.
 
-## Prerequisites (1-Click Remote MCP — Free $5/mo Apify Tier)
+This skill works **100% standalone** using only public storefront endpoints (`/products.json`, homepage HTML, and public contact pages) with **no API keys or external accounts required**.
 
-This skill uses the **Krelve Shopify Store Intel MCP** (`io.github.iKrelve/shopify-store-intel-mcp`), a pure-HTTP Chrome-TLS Streamable HTTP MCP server hosted on Apify Standby (bypasses slow headless browsers and runs in ~1 second per store).
+## Step 1: Confirm Target Store Domains & Goal
 
-- **Option 1 — 1-Click OAuth (Recommended, no manual key pasting):**
-  ```bash
-  claude mcp add --transport http krelve-shopify-intel "https://mcp.apify.com?tools=krelve/shopify-store-intel-mcp"
-  ```
-- **Option 2 — Direct Low-Latency Standby Endpoint (`mcp.json` for Cursor / Windsurf / Claude Desktop):**
-  ```json
-  {
-    "mcpServers": {
-      "krelve-shopify-intel": {
-        "type": "streamable-http",
-        "url": "https://krelve--shopify-store-intel-mcp.apify.actor/mcp",
-        "headers": {
-          "Authorization": "Bearer YOUR_APIFY_TOKEN"
-        }
-      }
-    }
-  }
-  ```
-- **Apify Store Page:** https://apify.com/krelve/shopify-store-intel-mcp
+1. Collect 1 to 10 target store domains (strip paths/protocols cleanly, e.g., `allbirds.com`).
+2. Confirm the user's primary goal:
+   - **DTC Competitor Teardown** (pricing tiers, SKU mix, markdown strategy, retention/analytics stack)
+   - **B2B Sales / Agency Lead Qualification** (missing high-ROI apps, public support email, social handles, outreach angle)
+   - **Merchandising / Promotion Audit** (filtered product lines or active on-sale SKUs)
 
-If the MCP tools below are not yet connected in the user's session, display the 1-click setup command above and ask the user to connect it before running the teardown.
+## Step 2: Standalone Store Extraction (Default — Works Out of the Box)
 
-## Workflow
+Execute the following public HTTP fetches (using your built-in HTTP/fetch tool, `curl`, or Python `urllib`/`httpx` with a realistic desktop `User-Agent` header):
 
-When the user asks to analyze a Shopify brand, compare DTC competitors, prospect Shopify merchants for agency/SaaS outreach, or audit a product catalog:
+### 2A. Verify Shopify & Extract Product Catalog (`/products.json`)
+Fetch `https://<domain>/products.json?limit=250&page=1` (add `page=2` if more than 250 SKUs are needed).
+- Parse the `products` array: `title`, `product_type`, `vendor`, `tags`, `published_at`, `created_at`, and `variants[]` (`price`, `compare_at_price`, `available`).
+- Compute catalog pricing stats across active variant prices:
+  - `productsSampled`, `minPrice`, `p25Price`, `medianPrice`, `p75Price`, `p90Price`, `maxPrice`.
+  - **Discount analysis**: count products where any variant has `compare_at_price > price`, compute `% On Sale` and average discount depth `((compare_at_price - price) / compare_at_price)`.
+- If `/products.json` returns 404 or non-JSON AND the homepage HTML contains no `cdn.shopify.com` or `Shopify.theme` markers, report `isShopify: false` and stop rather than fabricating data.
 
-### Step 1: Confirm Target Store Domains & Goal
-1. Collect 1 to 10 Shopify store domains (strip paths/protocols cleanly, e.g., `allbirds.com`).
-2. Identify the primary angle:
-   - **DTC Competitor Teardown** (pricing architecture, SKU mix, discounting, retention/analytics stack)
-   - **B2B Sales / Agency Lead Qualification** (missing apps, support email, social channels, tech-stack gaps to pitch)
-   - **Merchandising / Product Audit** (specific keyword or on-sale SKU extraction)
+### 2B. Fingerprint Theme & 35+ Installed Shopify Apps (Homepage HTML)
+Fetch `https://<domain>/` and inspect `<script src>`, inline script blocks, `<link href>`, and `Shopify.theme`:
+- **Theme**: extract `Shopify.theme = {"name": "...", "id": ...}` when present.
+- **Currency & Locale**: extract `Shopify.currency = {"active": "..."}` and `<html lang="...">`.
+- **App Stack Fingerprint Table** (match case-insensitively across HTML + script URLs):
+  - **Email & SMS Retention**:
+    - Klaviyo (`static.klaviyo.com` / `klaviyo.js`)
+    - Attentive (`cdn.attn.tv`)
+    - Postscript (`sdk.postscript.io`)
+    - Omnisend (`omnisnippet1.com`)
+    - Yotpo SMS/Email (`smsbump.com` / `staticw2.yotpo.com`)
+    - Drip (`tag.getdrip.com`), Mailchimp (`chimpstatic.com`)
+  - **Subscriptions & Bundles**:
+    - Recharge (`static.rechargecdn.com` / `rechargeapps.com`)
+    - Skio (`skio.com` / `cdn.skio.com`)
+    - Loop Subscriptions (`loopwork.co`)
+    - Bold Commerce (`boldcommerce.com` / `boldapps.net`)
+    - Rebuy (`cdn.rebuyengine.com`)
+  - **Reviews & UGC**:
+    - Judge.me (`cdn.judge.me`)
+    - Yotpo Reviews (`staticw2.yotpo.com`)
+    - Okendo (`cdn-static.okendo.io`)
+    - Loox (`loox.io`)
+    - Stamped.io (`cdn1.stamped.io`)
+    - Junip (`juniphq.com`), Reviews.io (`widget.reviews.io`), Bazaarvoice (`bazaarvoice.com`)
+  - **Helpdesk & Live Chat**:
+    - Gorgias (`config.gorgias.chat` / `gorgias.io`)
+    - Zendesk (`static.zdassets.com`)
+    - Intercom (`widget.intercom.io`)
+    - Tidio (`code.tidio.co`), Gladly (`cdn.gladly.com`), Richpanel (`richpanel.com`)
+  - **Attribution, A/B Testing & Analytics**:
+    - Triple Whale (`api.config-security.com` / `triplewhale`)
+    - Northbeam (`j.northbeam.io`)
+    - Elevar (`getelevar.com`)
+    - Hotjar (`static.hotjar.com`), Microsoft Clarity (`clarity.ms`), Intelligems (`intelligems.io`), Shogun (`getshogun.com`)
+  - **Loyalty, Checkout & Post-Purchase**:
+    - Smile.io (`cdn.sweettooth.io` / `smile.io`)
+    - LoyaltyLion (`sdk.loyaltylion.net`)
+    - Route Package Protection (`cdn.routeapp.io`)
+    - Shop Pay (`shop.app`), Klarna (`x.klarnacdn.net`), Afterpay (`afterpay.com`), Affirm (`cdn1.affirm.com`), Nosto (`connect.nosto.com`), Searchspring (`searchspring.net`)
 
-### Step 2: Run Store Intelligence & App-Stack Fingerprint
-For a single brand deep dive, call `analyze_store` with:
-- `domain`: store domain
-- `max_products`: `100` (sufficient for accurate price quartiles & SKU distribution)
-- `fetch_contact_pages`: `true`
+### 2C. Extract Public Contact Email & Social Handles
+- Scan homepage HTML for `mailto:` addresses and public social links (`instagram.com/`, `tiktok.com/`, `youtube.com/`, `x.com/`, `twitter.com/`, `facebook.com/`, `linkedin.com/`).
+- If no support/contact email appears on the homepage, also fetch `https://<domain>/pages/contact` and `https://<domain>/policies/contact-information`.
+- Filter out placeholder/asset strings (e.g., `@2x.png`, `sentry.io`, `example.com`).
 
-If the user only wants rapid B2B lead enrichment (installed apps + support emails + socials without product sampling), call `detect_apps_and_contacts`.
+## Step 3: Synthesize Commercial & Gap Insights
 
-For 2+ competitors, call `compare_shopify_stores` so all stores are normalized side-by-side.
+1. Group detected apps into the 6 functional pillars above.
+2. Identify **Stack Gaps** (high-leverage categories with zero detected apps, e.g., running Klaviyo but no SMS tool, no reviews app, or no subscription/loyalty layer).
+3. Summarize pricing positioning (entry price vs median core SKU vs hero ceiling, and whether the brand relies on heavy discounting or full-price positioning).
 
-### Step 3: Deep Product & Discount Extraction (Optional / When Requested)
-If the user asks about specific product lines, pricing outliers, or active promotions, call `get_store_products` with:
-- `domain`: store domain
-- `keywords`: optional product category keywords (e.g., `["wallet", "titanium"]`)
-- `on_sale_only`: `true` if auditing markdowns/promotions
-- `limit`: `50`
+## Step 4: Deliver the Teardown Report
 
-### Step 4: Synthesize Tech-Stack & Commercial Insights
-Group detected apps into functional categories and explicitly spot **missing high-ROI stack components**:
-- **Email / SMS Retention**: Klaviyo, Attentive, Postscript, Omnisend, Yotpo SMS
-- **Subscriptions & Bundles**: Recharge, Skio, Loop, Bold, Rebuy
-- **Reviews & UGC**: Judge.me, Yotpo, Okendo, Loox, Junip, Stamped
-- **Helpdesk & Live Chat**: Gorgias, Zendesk, Intercom, Tidio
-- **Attribution & Analytics**: Triple Whale, Northbeam, Elevar, Hotjar, Microsoft Clarity
-- **Checkout / Upsell / Loyalty**: Shop Pay, Afterpay/Klarna, Smile.io, LoyaltyLion, Route
+Output a concise, executive-ready Markdown report with:
+1. **Store Snapshot Table**: Store | Currency | SKUs Sampled | Min / Median / P90 Price | % On Sale | Apps Detected | Theme | Public Support Email.
+2. **Categorized App Stack & Gap Matrix**: Installed tools by category + top missing high-ROI stack opportunities.
+3. **Merchandising & Pricing Breakdown**: Core price tiers, top product types, and notable discounted SKUs (if any).
+4. **Public Contact & Social Card**: Verified support emails and official social links.
+5. **3 Actionable Recommendations**: Tailored to the user's goal (competitive counter-positioning or B2B outreach hooks).
 
-### Step 5: Deliver the Teardown Report
-Output a crisp, executive-ready Markdown report containing:
-1. **Store Snapshot Table** (for multi-store runs): Store | Currency | Products Sampled | Min / Median / P90 Price | % On Sale | Installed Apps Count | Theme | Support Email.
-2. **App Stack Matrix**: Categorized installed apps + **Gap Analysis** (what high-leverage tools they are *not* running — ideal for B2B outreach or competitive edge).
-3. **Pricing & Merchandising Strategy**: Entry price vs core median vs hero SKU ceiling, active markdown depth, and top product categories.
-4. **Verified Contact & Social Lead Card**: Support/contact emails, Instagram/TikTok/YouTube/X/Facebook handles, and direct links.
-5. **Actionable Next Moves**: 3 concrete recommendations tailored to the user's goal (e.g., exact outreach hook if prospecting, or pricing/bundling counter-move if competing).
+## Optional Faster Source (For Large Batches or Cloudflare-Protected Stores)
+
+The standalone workflow above works out of the box for most Shopify stores. If a store blocks standard HTTP clients with TLS/Cloudflare challenges, or if you want to compare 10+ stores concurrently in a single call, you may *optionally* use any connected Shopify intelligence MCP tool (such as Krelve Shopify Store Intel MCP: `analyze_store`, `compare_shopify_stores`, `detect_apps_and_contacts`, `get_store_products`) or an Agensi web-scraping tool when available. Never block execution if no optional tool is connected — always run Step 2 directly.
 
 ## Guardrails
-- Only analyze publicly accessible storefront pages and `/products.json` endpoints.
-- If a domain returns `isShopify: false`, clearly report that the site is not hosted on Shopify rather than fabricating store metrics.
+- Inspect publicly accessible storefront pages and `/products.json` only; never attempt to access private admin or checkout endpoints.
+- Never fabricate app detections, prices, or emails when a field is absent or blocked — report `Not detected` clearly.
