@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "servers/*.json"
+      - ".github/workflows/publish-mcp-registry.yml"
 
 jobs:
   publish:
@@ -26,10 +27,17 @@ jobs:
       - name: Login via GitHub OIDC
         run: mcp-publisher login github-oidc
 
-      - name: Validate and publish all 7 Krelve Studio MCP servers
+      - name: Validate and publish all new/updated Krelve Studio MCP servers
         run: |
           for f in servers/*.json; do
-            echo "=== Publishing $f ==="
+            echo "=== Validating $f ==="
             mcp-publisher validate "$f"
-            mcp-publisher publish "$f"
+            out=$(mcp-publisher publish "$f" 2>&1) && echo "$out" || {
+              if echo "$out" | grep -qiE "already exists|duplicate|conflict|409"; then
+                echo "Already published (skipping duplicate version): $f"
+              else
+                echo "$out"
+                exit 1
+              fi
+            }
           done
