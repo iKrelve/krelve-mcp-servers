@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.iKrelve/amazon-fba-product-intel-mcp",
+  "title": "Krelve Amazon FBA & AI Review Sentiment MCP",
+  "description": "Pure-HTTP Amazon search, ASIN BSR, monthly sales & decoded AI Customers say review aspects.",
+  "version": "1.0.0",
+  "icons": [
+    {
+      "src": "https://apify-image-uploads-prod.s3.us-east-1.amazonaws.com/KIyAPqipFSYxVTMrd-actor-K7uY06LYdxj0fZ1zv-GfUJ2tKJFs-amazon_fba.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/iKrelve/krelve-mcp-servers",
+    "source": "github"
+  },
+  "websiteUrl": "https://apify.com/krelve/amazon-fba-product-intel-mcp",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://krelve--amazon-fba-product-intel-mcp.apify.actor/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Apify API token in Bearer format (free $5/mo credit at console.apify.com)",
+          "isRequired": true,
+          "isSecret": true,
+          "placeholder": "Bearer apify_api_..."
+        }
+      ]
+    }
+  ]
+}

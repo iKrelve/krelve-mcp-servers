@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.iKrelve/krelve-web-data-mcp",
-  "title": "Krelve Web Data MCP Suite (10 Tools)",
-  "description": "10 pure-HTTP MCPs: 1688, Douyin, Bilibili, ATS, Shopify, YouTube, SEC, Chrome, News & App Store.",
-  "version": "1.5.1",
+  "title": "Krelve Web Data MCP Suite (11 Tools)",
+  "description": "11 pure-HTTP MCPs: Amazon FBA, 1688, Douyin, Bilibili, ATS, Shopify, YouTube, SEC, Chrome & News.",
+  "version": "1.6.0",
   "repository": {
     "url": "https://github.com/iKrelve/krelve-mcp-servers",
     "source": "github"
@@ -12,7 +12,7 @@
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://mcp.apify.com?tools=krelve/1688-sourcing-image-search-mcp,krelve/douyin-data-mcp,krelve/ats-career-jobs-mcp,krelve/shopify-store-intel-mcp,krelve/youtube-transcript-fast-mcp,krelve/sec-edgar-earnings-mcp,krelve/chrome-web-store-mcp,krelve/bilibili-data-mcp,krelve/google-news-realtime-mcp,krelve/app-store-aso-reviews-mcp"
+      "url": "https://mcp.apify.com?tools=krelve/amazon-fba-product-intel-mcp,krelve/1688-sourcing-image-search-mcp,krelve/douyin-data-mcp,krelve/ats-career-jobs-mcp,krelve/shopify-store-intel-mcp,krelve/youtube-transcript-fast-mcp,krelve/sec-edgar-earnings-mcp,krelve/chrome-web-store-mcp,krelve/bilibili-data-mcp,krelve/google-news-realtime-mcp,krelve/app-store-aso-reviews-mcp"
     }
   ],
   "icons": [
