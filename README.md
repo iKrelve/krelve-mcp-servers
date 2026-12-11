@@ -102,6 +102,21 @@ See [examples/claude_cursor_mcp_config.json](./examples/claude_cursor_mcp_config
 - **Automated Daily Canary Monitoring**: All upstream endpoints are continuously verified against live targets.
 - **Official MCP Registry Verified**: Manifests in [`servers/`](./servers) are published via GitHub Actions OIDC to `registry.modelcontextprotocol.io`.
 
+## Custom MCP Servers, Private Actors & Pure-HTTP Pipelines
+
+Need a bespoke Model Context Protocol (MCP) server for your internal APIs/databases, an automated Shopify & 1688 sourcing pipeline, or want to refactor slow Playwright/Selenium scrapers into 10x faster 256MB pure-HTTP Python pipelines?
+
+| Service | Starting Price | Link |
+| :--- | ---: | :--- |
+| **Custom MCP Server (Claude / Cursor / Remote Streamable HTTP)** | $150 | [Order on Fiverr →](https://www.fiverr.com/krelve/build-a-production-mcp-server-for-claude-cursor-or-your-ai-agent) |
+| **Automated Shopify & 1688 Product Sourcing Data Pipeline** | $130 | [Order on Fiverr →](https://www.fiverr.com/krelve/build-an-automated-shopify-and-1688-product-sourcing-data-pipeline) |
+| **Pure-HTTP Apify Actor or Playwright Scraper Speedup** | $100 | [Order on Fiverr →](https://www.fiverr.com/krelve/build-a-fast-pure-http-apify-actor-or-optimize-your-playwright-scraper) |
+
+- **Fiverr Profile**: [fiverr.com/krelve](https://www.fiverr.com/krelve)
+- **Direct Studio Inquiry**: `krelve@agentmail.to`
+
+*Compliance note: Custom engineering covers authorized APIs, your own systems, and publicly accessible web data only.*
+
 ## License
 
 MIT © [Krelve Studio](https://apify.com/krelve)
