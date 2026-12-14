@@ -4,6 +4,8 @@
 
 # Krelve Studio — Pure-HTTP Multi-Tenant Remote MCP Servers
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ikrelve-krelve-mcp-servers-a85d44df/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ikrelve-krelve-mcp-servers-a85d44df)
+
 Fast, zero-browser **Streamable HTTP** [Model Context Protocol (MCP)](https://modelcontextprotocol.io) servers hosted on Apify Multi-Tenant Standby (256MB RAM, ~400ms–1.5s latency, TDQS Grade-A read-only annotations, pay-per-event pricing with $5/month free Apify tier).
 
 Connect directly from **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code**, **Windsurf**, or **n8n** — zero local installs, zero headless Chrome bloat.
