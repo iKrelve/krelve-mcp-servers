@@ -1,0 +1,298 @@
+{
+  "name": "Amazon FBA + Rufus AI Sentiment -> 1688 Reverse-Image Factory Sourcing (Pure-HTTP)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "krelve-node-1",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-kw",
+              "name": "keyword",
+              "value": "wireless earbuds",
+              "type": "string"
+            },
+            {
+              "id": "cfg-mp",
+              "name": "marketplace",
+              "value": "US",
+              "type": "string"
+            },
+            {
+              "id": "cfg-max",
+              "name": "maxAmazonProducts",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "cfg-fx",
+              "name": "cnyPerUsd",
+              "value": 7.25,
+              "type": "number"
+            },
+            {
+              "id": "cfg-apify-token",
+              "name": "apifyToken",
+              "value": "REPLACE_WITH_YOUR_APIFY_TOKEN",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "krelve-node-2",
+      "name": "1. Configure Sourcing Niche",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/krelve~amazon-fba-product-intel-mcp/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.apifyToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"mode\": \"search\",\n  \"marketplace\": {{ JSON.stringify($json.marketplace) }},\n  \"keywords\": [{{ JSON.stringify($json.keyword) }}],\n  \"maxResults\": {{ $json.maxAmazonProducts }}\n}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "krelve-node-3",
+      "name": "2. Search Amazon FBA Products (Pure-HTTP)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('1. Configure Sourcing Niche').first().json;\nconst seen = new Set();\nconst candidates = [];\n\nfor (const item of $input.all()) {\n  const p = item.json;\n  if (!p.asin || seen.has(p.asin)) continue;\n  if (!p.hiResImageUrl || typeof p.price !== 'number') continue;\n  if (p.price < 15 || p.price > 120) continue;\n  seen.add(p.asin);\n  candidates.push({\n    asin: p.asin,\n    title: p.title,\n    retailPriceUsd: p.price,\n    rating: p.rating,\n    reviewCount: p.reviewCount,\n    monthlySalesBadge: p.monthlySalesBadge || null,\n    hiResImageUrl: p.hiResImageUrl,\n    productUrl: p.productUrl,\n    marketplace: cfg.marketplace,\n    cnyPerUsd: cfg.cnyPerUsd,\n    apifyToken: cfg.apifyToken,\n  });\n  if (candidates.length >= 3) break;\n}\n\nreturn candidates.map((c) => ({ json: c }));"
+      },
+      "id": "krelve-node-4",
+      "name": "3. Pick Top 3 FBA Candidates ($15-$120)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/krelve~amazon-fba-product-intel-mcp/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.apifyToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"mode\": \"asin_detail\",\n  \"marketplace\": {{ JSON.stringify($json.marketplace) }},\n  \"asins\": [{{ JSON.stringify($json.asin) }}]\n}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "krelve-node-5",
+      "name": "4. Extract BSR & Rufus AI Review Sentiment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 180]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/krelve~1688-sourcing-image-search-mcp/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "memory",
+              "value": "256"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.apifyToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"mode\": \"reverse_image_search\",\n  \"imageUrls\": [{{ JSON.stringify($json.hiResImageUrl) }}],\n  \"maxResults\": 8,\n  \"cnyPerUsd\": {{ $json.cnyPerUsd }},\n  \"retailPriceUsd\": {{ $json.retailPriceUsd }}\n}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "krelve-node-6",
+      "name": "5. 1688 Reverse-Image Factory Match",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 420]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "krelve-node-7",
+      "name": "6. Merge Amazon Intel + 1688 Factories",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1400, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const candidates = $('3. Pick Top 3 FBA Candidates ($15-$120)').all().map((i) => i.json);\nconst merged = $input.all().map((i) => i.json);\n\nconst dpByAsin = new Map();\nconst factoriesByImg = new Map();\n\nfor (const row of merged) {\n  if (row.asin && ('customersSaySummary' in row || 'bsrTop' in row)) {\n    dpByAsin.set(row.asin, row);\n  } else if (row.sourceImageUrl && row.offerId) {\n    const list = factoriesByImg.get(row.sourceImageUrl) || [];\n    list.push(row);\n    factoriesByImg.set(row.sourceImageUrl, list);\n  }\n}\n\nconst scorecard = [];\nfor (const c of candidates) {\n  const dp = dpByAsin.get(c.asin) || {};\n  const matches = (factoriesByImg.get(c.hiResImageUrl) || [])\n    .filter((m) => typeof m.priceUsd === 'number' && m.priceUsd > 0)\n    .sort((a, b) => a.priceUsd - b.priceUsd);\n\n  const best = matches[0] || null;\n  const retail = dp.price || c.retailPriceUsd;\n  const factoryUsd = best ? best.priceUsd : null;\n  const estLandedUsd = factoryUsd ? Number((factoryUsd * 1.25).toFixed(2)) : null;\n  const estAmazonFeesUsd = Number((retail * 0.15 + 5.5).toFixed(2));\n  const estNetProfitUsd = estLandedUsd !== null ? Number((retail - estLandedUsd - estAmazonFeesUsd).toFixed(2)) : null;\n  const estNetMarginPct = estNetProfitUsd !== null && retail > 0 ? Number(((estNetProfitUsd / retail) * 100).toFixed(1)) : null;\n\n  scorecard.push({\n    asin: c.asin,\n    productTitle: dp.title || c.title,\n    amazonUrl: c.productUrl,\n    retailPriceUsd: retail,\n    rating: dp.rating ?? c.rating,\n    bsrTop: dp.bsrTop || null,\n    monthlySalesBadge: dp.monthlySalesBadge || c.monthlySalesBadge,\n    rufusCustomersSay: dp.customersSaySummary || null,\n    productImprovementAngles: dp.mixedOrNegativeAspects || [],\n    matched1688Factories: matches.length,\n    bestFactoryName: best ? (best.companyName || best.supplierName || null) : null,\n    bestFactoryProvince: best ? (best.province || null) : null,\n    bestFactoryRepeatRatePct: best ? (best.repeatRatePct ?? null) : null,\n    bestFactoryPriceCny: best ? best.priceCny : null,\n    bestFactoryPriceUsd: factoryUsd,\n    bestFactoryOfferUrl: best ? best.offerUrl : null,\n    estLandedUnitCostUsd: estLandedUsd,\n    estAmazonFeesUsd,\n    estNetProfitUsd,\n    estNetMarginPct,\n  });\n}\n\nscorecard.sort((a, b) => (b.estNetMarginPct ?? -999) - (a.estNetMarginPct ?? -999));\nreturn scorecard.map((row) => ({ json: row }));"
+      },
+      "id": "krelve-node-8",
+      "name": "7. Build FBA Arbitrage & Margin Scorecard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1640, 300]
+    }
+  ],
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "1. Configure Sourcing Niche",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Configure Sourcing Niche": {
+      "main": [
+        [
+          {
+            "node": "2. Search Amazon FBA Products (Pure-HTTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Search Amazon FBA Products (Pure-HTTP)": {
+      "main": [
+        [
+          {
+            "node": "3. Pick Top 3 FBA Candidates ($15-$120)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Pick Top 3 FBA Candidates ($15-$120)": {
+      "main": [
+        [
+          {
+            "node": "4. Extract BSR & Rufus AI Review Sentiment",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "5. 1688 Reverse-Image Factory Match",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Extract BSR & Rufus AI Review Sentiment": {
+      "main": [
+        [
+          {
+            "node": "6. Merge Amazon Intel + 1688 Factories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. 1688 Reverse-Image Factory Match": {
+      "main": [
+        [
+          {
+            "node": "6. Merge Amazon Intel + 1688 Factories",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "6. Merge Amazon Intel + 1688 Factories": {
+      "main": [
+        [
+          {
+            "node": "7. Build FBA Arbitrage & Margin Scorecard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "krelve-studio-amazon-to-1688-v1"
+  },
+  "tags": [
+    {
+      "name": "amazon-fba"
+    },
+    {
+      "name": "1688-sourcing"
+    },
+    {
+      "name": "apify"
+    },
+    {
+      "name": "ecommerce"
+    }
+  ]
+}
