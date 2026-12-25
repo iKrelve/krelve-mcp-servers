@@ -221,13 +221,18 @@ def compute_capex_intensity(period_row: dict) -> dict:
     }
 
 
-def run_quarterly_check(user_id: str, ticker: str, focus_question: str) -> str:
+def run_quarterly_check(
+    user_id: str,
+    ticker: str,
+    focus_question: str,
+    memory: Memory | None = None,
+) -> str:
     sec = SecEdgarMcpClient()
-    memory = build_research_memory()
+    mem = memory if memory is not None else build_research_memory()
     llm = OpenAI()
 
     # 1. Recall prior theses and watchpoints for this ticker
-    prior_memories = recall_ticker_context(memory, user_id, ticker, focus_question)
+    prior_memories = recall_ticker_context(mem, user_id, ticker, focus_question)
 
     # 2. Pull live SEC EDGAR XBRL financials + recent 10-Q/10-K/Form 4 filings via MCP
     fin_resp = sec.call_tool(
@@ -275,14 +280,15 @@ def run_quarterly_check(user_id: str, ticker: str, focus_question: str) -> str:
 
     # 4. Persist updated baseline & watchpoints for next quarter
     latest_period = verified_ratios[0]["periodEnd"] if verified_ratios else "latest"
-    commit_ticker_thesis(memory, user_id, ticker, str(latest_period), report)
+    commit_ticker_thesis(mem, user_id, ticker, str(latest_period), report)
     return report
 
 
 if __name__ == "__main__":
-    mem = build_research_memory()
+    # Reuse one Memory instance per process (local Qdrant holds an exclusive portalocker lock on /tmp/qdrant)
+    shared_mem = build_research_memory()
     commit_ticker_thesis(
-        mem,
+        shared_mem,
         user_id="analyst_01",
         ticker="MSFT",
         period_end="baseline-watch",
@@ -296,6 +302,7 @@ if __name__ == "__main__":
         user_id="analyst_01",
         ticker="MSFT",
         focus_question="Did CapEx intensity compress FCF margin below our 27% watchpoint?",
+        memory=shared_mem,
     )
     print(output)
 ```
@@ -325,6 +332,7 @@ Because `capexToOcfPct` surged to `67.87%` and `fcfMarginPct` compressed to `20.
 1. **Storing undated facts in memory:** `"FCF margin is 20.19%"` becomes stale six months later if the extracted fact drops `periodEnd` (`2026-09-30`). Always enforce period dates in both `custom_instructions` and `metadata`.
 2. **Mixing currencies on Foreign Private Issuers (20-F):** Tickers like `TSM` or `ASML` report under `IFRS` or `US-GAAP` in `TWD` or `EUR`. Always read `reportingCurrency` and `accountingStandard` from `fetch_company_financials` before comparing nominal figures across companies.
 3. **Unscoped semantic search:** Without metadata scoping (`filters={"user_id": user_id, "ticker": ticker.upper()}`), vector similarity alone can pull memories from peer tickers whenever financial ratios look numerically close.
+4. **Instantiating `Memory` twice in one local process:** By default, local `mem0ai` boots embedded `QdrantLocal` at `/tmp/qdrant` under an exclusive `portalocker` file lock. Creating a second `Memory.from_config(...)` while the first is still alive raises `AlreadyLocked`—always share a single `Memory` instance across turns (or point `vector_store` at a Qdrant server in multi-worker deployments).
 
 ---
 
