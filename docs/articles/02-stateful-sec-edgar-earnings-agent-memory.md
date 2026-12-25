@@ -22,8 +22,8 @@ In this tutorial, we will build a **stateful SEC earnings research agent in Pyth
 ```text
 User Query ("Re-evaluate MSFT CapEx vs FCF thesis after latest 10-Q")
    │
-   ├─► 1. Memory Recall (Mem0)
-   │      Retrieves prior watchpoints scoped by `filters={"ticker": "MSFT"}`
+   ├─► 1. Memory Recall (Mem0 v2.x)
+   │      Retrieves prior watchpoints scoped by `filters={"user_id": user_id, "ticker": "MSFT"}`
    │
    ├─► 2. Live Verification (Streamable HTTP MCP → SEC EDGAR XBRL)
    │      Calls `fetch_company_financials(ticker_or_cik="MSFT", period_type="quarterly", periods=4)`
@@ -152,11 +152,12 @@ def build_research_memory() -> Memory:
 
 
 def recall_ticker_context(memory: Memory, user_id: str, ticker: str, query: str) -> list[str]:
+    # Note: In mem0ai v2.x, entity IDs (user_id / agent_id / run_id) must be passed
+    # inside `filters` rather than as top-level kwargs, and result cap uses `top_k`.
     results = memory.search(
         query=f"{ticker.upper()} {query}",
-        user_id=user_id,
-        filters={"ticker": ticker.upper()},
-        limit=6,
+        filters={"user_id": user_id, "ticker": ticker.upper()},
+        top_k=6,
     )
     items = results.get("results", results) if isinstance(results, dict) else results
     return [item["memory"] for item in items if isinstance(item, dict) and "memory" in item]
@@ -180,7 +181,7 @@ def commit_ticker_thesis(
     )
 ```
 
-Scoping `filters={"ticker": ticker.upper()}` prevents cross-ticker contamination—making sure AMD's gross-margin watchpoint never bleeds into an NVIDIA or Microsoft recall query even when semiconductor terminology overlaps.
+Scoping `filters={"user_id": user_id, "ticker": ticker.upper()}` prevents cross-ticker contamination—making sure AMD's gross-margin watchpoint never bleeds into an NVIDIA or Microsoft recall query even when semiconductor terminology overlaps.
 
 ---
 
@@ -323,7 +324,7 @@ Because `capexToOcfPct` surged to `67.87%` and `fcfMarginPct` compressed to `20.
 
 1. **Storing undated facts in memory:** `"FCF margin is 20.19%"` becomes stale six months later if the extracted fact drops `periodEnd` (`2026-09-30`). Always enforce period dates in both `custom_instructions` and `metadata`.
 2. **Mixing currencies on Foreign Private Issuers (20-F):** Tickers like `TSM` or `ASML` report under `IFRS` or `US-GAAP` in `TWD` or `EUR`. Always read `reportingCurrency` and `accountingStandard` from `fetch_company_financials` before comparing nominal figures across companies.
-3. **Unscoped semantic search:** Without metadata scoping (`filters={"ticker": ticker.upper()}`), vector similarity alone can pull memories from peer tickers whenever financial ratios look numerically close.
+3. **Unscoped semantic search:** Without metadata scoping (`filters={"user_id": user_id, "ticker": ticker.upper()}`), vector similarity alone can pull memories from peer tickers whenever financial ratios look numerically close.
 
 ---
 
