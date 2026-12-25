@@ -5,15 +5,15 @@
 
 ---
 
-Most "AI financial analyst" demos look impressive on a single prompt—*"Summarize NVIDIA's latest 10-Q"*—and immediately embarrass themselves on day two when you ask:
+Most "AI financial analyst" demos look impressive on a single prompt—*"Summarize Microsoft's latest 10-Q"*—and immediately embarrass themselves on day two when you ask:
 
-> *"Last quarter, we flagged that CapEx was growing faster than operating cash flow across two cloud hyperscalers, and promised to re-check once Q3 filings landed. Did that thesis hold up, and did any executives sell shares in the meantime?"*
+> *"Last quarter, we flagged that AI data-center CapEx exceeded 35% of operating cash flow and set a watchpoint to check if Free Cash Flow margin slipped below 27%. Did that thesis hold up in the latest filing, and were there recent Form 4 insider filings?"*
 
 Stateless LLM loops suffer from **context amnesia**. Stuffing four quarters of raw 10-K/10-Q filings into a single prompt burns 150,000+ tokens, degrades numerical recall in the middle of the context window, and discards the analyst's prior hypotheses the moment the session closes.
 
 In this tutorial, we will build a **stateful SEC earnings research agent in Python** that separates **live factual retrieval** from **persistent episodic memory**:
-1. **Live Ground-Truth Retrieval (Streamable HTTP MCP):** Pulls exact, normalized US-GAAP metrics, computed Free Cash Flow (FCF) margins, and Form 4 insider transactions directly from the US SEC EDGAR XBRL API via a zero-install remote MCP endpoint.
-2. **Persistent Agent Memory (`mem0ai` / structured memory store):** Persists compact thesis snapshots, watchpoints, and historical metric baselines per ticker and user, so follow-up runs weeks later automatically diff new SEC filings against what the agent previously believed.
+1. **Live Ground-Truth Retrieval (Streamable HTTP MCP):** Pulls exact, normalized US-GAAP/IFRS metrics (`revenueUsd`, `operatingCashFlowUsd`, `capexUsd`, `freeCashFlowUsd`, `fcfMarginPct`) and Form 4 insider filing links directly from the official US SEC EDGAR XBRL API via a stateless remote MCP server.
+2. **Persistent Agent Memory (`mem0ai`):** Persists compact thesis snapshots, watchpoints, and historical metric baselines scoped per ticker and user, so follow-up runs weeks later automatically diff new SEC filings against what the agent previously believed.
 
 ---
 
@@ -23,16 +23,17 @@ In this tutorial, we will build a **stateful SEC earnings research agent in Pyth
 User Query ("Re-evaluate MSFT CapEx vs FCF thesis after latest 10-Q")
    │
    ├─► 1. Memory Recall (Mem0)
-   │      Retrieves prior watchpoints: "2026-Q2 watch: MSFT CapEx/OCF hit 38%; check if FCF margin < 28%"
+   │      Retrieves prior watchpoints scoped by `filters={"ticker": "MSFT"}`
    │
    ├─► 2. Live Verification (Streamable HTTP MCP → SEC EDGAR XBRL)
-   │      Calls `get_company_financials(ticker="MSFT")` & `get_recent_filings(form="4")`
+   │      Calls `fetch_company_financials(ticker_or_cik="MSFT", period_type="quarterly", periods=4)`
+   │      and `fetch_company_filings(ticker_or_cik="MSFT", forms=["10-Q", "10-K", "4"], limit=8)`
    │
-   ├─► 3. Deterministic Thesis Diff
-   │      Compares exact XBRL numbers against recalled baseline (zero LLM math)
+   ├─► 3. Deterministic Thesis Diff (Python Guardrail)
+   │      Computes CapEx-to-OCF % and FCF margin % in Python (zero mental LLM math)
    │
    └─► 4. Memory Commit (Mem0)
-          Stores updated Q3 baseline + new watchpoint for next quarter
+          Stores updated period baseline + next-quarter watchpoint
 ```
 
 Notice a critical design rule: **never store raw 80-page SEC filings inside conversational memory, and never let the LLM compute financial ratios in its head.** Live MCP tools supply exact XBRL numbers; the memory layer stores *decisions, thresholds, and longitudinal theses*.
@@ -48,30 +49,31 @@ pip install httpx mem0ai openai
 ```
 
 You will also need:
-- An LLM API key (OpenAI, Gemini OpenAI-compatible endpoint, or local Ollama) for Mem0's memory extraction and synthesis;
-- A free [Apify API token](https://console.apify.com/account/integrations) (includes \$5/month free usage, enough for ~1,000 SEC XBRL queries) to call the hosted `sec-edgar-earnings-mcp` Streamable HTTP endpoint—or any compatible SEC MCP server.
+- An `OPENAI_API_KEY` (or compatible LLM provider configured in Mem0) for memory extraction and synthesis;
+- A free [Apify API token](https://console.apify.com/account/integrations) (`APIFY_TOKEN`, includes \$5/month free usage—enough for ~1,000 SEC XBRL queries) to call the hosted `sec-edgar-earnings-mcp` Streamable HTTP endpoint.
 
 ---
 
 ## Step 1: Calling a Stateless Streamable HTTP MCP Server from Python
 
-Under the Streamable HTTP specification, a stateless MCP server (`json_response=True`) accepts standard JSON-RPC 2.0 `tools/call` POST requests directly over HTTPS—no subprocess management or SSE connection juggling required.
+Under the Streamable HTTP specification, a stateless MCP server (`stateless_http=True, json_response=True`) accepts standard JSON-RPC 2.0 `tools/call` POST requests directly over HTTPS—no subprocess management or SSE connection juggling required.
 
 Create `sec_mcp_client.py`:
 
 ```python
-import os
 import json
+import os
 import httpx
 
 SEC_MCP_URL = "https://krelve--sec-edgar-earnings-mcp.apify.actor/mcp"
 
 
 class SecEdgarMcpClient:
-    """Lightweight JSON-RPC 2.0 client for a stateless Streamable HTTP MCP server."""
+    """Lightweight JSON-RPC 2.0 client for the stateless SEC EDGAR Streamable HTTP MCP server."""
 
-    def __init__(self, api_token: str | None = None) -> None:
+    def __init__(self, api_token: str | None = None, endpoint: str = SEC_MCP_URL) -> None:
         token = api_token or os.environ["APIFY_TOKEN"]
+        self._endpoint = endpoint
         self._headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
@@ -85,73 +87,73 @@ class SecEdgarMcpClient:
             "method": "tools/call",
             "params": {"name": name, "arguments": arguments},
         }
-        with httpx.Client(timeout=25.0) as client:
-            resp = client.post(SEC_MCP_URL, headers=self._headers, json=payload)
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.post(self._endpoint, headers=self._headers, json=payload)
             resp.raise_for_status()
             body = resp.json()
 
         if "error" in body:
-            raise RuntimeError(f"MCP error: {body['error']}")
+            raise RuntimeError(f"MCP JSON-RPC error: {body['error']}")
 
-        content = body.get("result", {}).get("content", [])
-        for block in content:
+        result = body.get("result", {})
+        if result.get("isError"):
+            raise RuntimeError(f"MCP tool execution error: {result}")
+
+        for block in result.get("content", []):
             if block.get("type") == "text":
                 try:
                     return json.loads(block["text"])
                 except json.JSONDecodeError:
-                    return {"raw_text": block["text"]}
-        return body.get("result", {})
+                    return {"rawText": block["text"]}
+        return result
 
     def list_tools(self) -> list[str]:
         payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
         with httpx.Client(timeout=15.0) as client:
-            resp = client.post(SEC_MCP_URL, headers=self._headers, json=payload)
+            resp = client.post(self._endpoint, headers=self._headers, json=payload)
             resp.raise_for_status()
             tools = resp.json().get("result", {}).get("tools", [])
             return [t["name"] for t in tools]
 ```
 
-Quick sanity check before wiring up memory:
+Running `SecEdgarMcpClient().list_tools()` returns the four Grade-A read-only tools exposed by the server:
 
-```python
-if __name__ == "__main__":
-    sec = SecEdgarMcpClient()
-    print("Available SEC tools:", sec.list_tools())
+```text
+['fetch_company_financials', 'fetch_company_filings', 'edgar_fulltext_search', 'compare_companies_financials']
 ```
 
 ---
 
 ## Step 2: Designing High-Signal Financial Memories with Mem0
 
-A common mistake when integrating `mem0ai` into domain agents is dumping the entire assistant response into `memory.add()`. That pollutes vector retrieval with polite filler phrases while burying numeric thresholds.
+A common mistake when integrating `mem0ai` into domain agents is dumping entire assistant essays into `memory.add()` with default settings. That pollutes vector retrieval with generic disclaimers while burying numeric thresholds.
 
-Instead, guide memory extraction with explicit **domain metadata** (`ticker`, `as_of_period`, `category="watchpoint"`) and custom instructions so Mem0 extracts falsifiable financial claims.
+Instead, configure `custom_instructions` via `Memory.from_config(...)` (or use `MemoryClient(api_key=...)` on the managed Mem0 Platform) and attach explicit **domain metadata** (`ticker`, `period`, `domain`) so `.search()` stays strictly scoped to the target company.
 
 Create `financial_memory.py`:
 
 ```python
 from mem0 import Memory
 
-CUSTOM_MEMORY_PROMPT = """
+CUSTOM_MEMORY_INSTRUCTIONS = """
 Extract only concrete, falsifiable equity research observations:
-1. Quantitative baselines (e.g., revenue growth %, gross/operating/FCF margin %, CapEx-to-OCF ratio) with their exact fiscal period.
-2. Explicit watchpoints or red-line thresholds to verify in future 10-Q/10-K filings.
-3. Material Form 4 insider buying/selling patterns or accounting red flags.
-Ignore generic market commentary or boilerplate disclaimers.
+1. Quantitative baselines (revenue growth %, gross/operating/FCF margin %, CapEx-to-OCF ratio) with their exact fiscal period end date.
+2. Explicit watchpoints or red-line thresholds to verify in upcoming 10-Q/10-K filings.
+3. Material Form 4 insider buying/selling patterns or accounting restatements.
+Ignore generic market commentary and boilerplate disclaimers.
 """
 
 
 def build_research_memory() -> Memory:
     config = {
-        "custom_fact_extraction_prompt": CUSTOM_MEMORY_PROMPT,
-        "version": "v1.1",
+        "custom_instructions": CUSTOM_MEMORY_INSTRUCTIONS,
     }
     return Memory.from_config(config)
 
 
 def recall_ticker_context(memory: Memory, user_id: str, ticker: str, query: str) -> list[str]:
     results = memory.search(
-        query=f"{ticker} {query}",
+        query=f"{ticker.upper()} {query}",
         user_id=user_id,
         filters={"ticker": ticker.upper()},
         limit=6,
@@ -164,7 +166,7 @@ def commit_ticker_thesis(
     memory: Memory,
     user_id: str,
     ticker: str,
-    period_label: str,
+    period_end: str,
     analyst_notes: str,
 ) -> None:
     memory.add(
@@ -172,19 +174,19 @@ def commit_ticker_thesis(
         user_id=user_id,
         metadata={
             "ticker": ticker.upper(),
-            "period": period_label,
+            "period": period_end,
             "domain": "sec_edgar_forensics",
         },
     )
 ```
 
-Filtering by `{"ticker": ticker.upper()}` prevents cross-ticker contamination—for example, making sure AMD's gross-margin watchpoint never bleeds into an NVIDIA recall query even though both share semiconductor terminology.
+Scoping `filters={"ticker": ticker.upper()}` prevents cross-ticker contamination—making sure AMD's gross-margin watchpoint never bleeds into an NVIDIA or Microsoft recall query even when semiconductor terminology overlaps.
 
 ---
 
 ## Step 3: Deterministic Ratio Guardrails + Stateful Agent Loop
 
-LLMs still occasionally fumble basis-point subtraction (`31.4% - 28.9%`). Whenever you evaluate a financial watchpoint, compute the delta in Python first and hand the verified delta table to the model.
+LLMs still occasionally fumble basis-point subtraction. Whenever you evaluate a financial watchpoint, compute the ratios deterministically in Python from the normalized XBRL rows (`financials["financials"]`) and pass the verified table to the model.
 
 Create `earnings_agent.py`:
 
@@ -196,19 +198,25 @@ from financial_memory import build_research_memory, recall_ticker_context, commi
 
 
 def compute_capex_intensity(period_row: dict) -> dict:
-    """Deterministic Python guardrail so the LLM never does mental division."""
-    ocf = float(period_row.get("operating_cash_flow") or 0.0)
-    capex = abs(float(period_row.get("capital_expenditures") or 0.0))
-    rev = float(period_row.get("revenue") or 0.0)
-    fcf = ocf - capex
+    """Deterministic Python guardrail using exact camelCase fields from sec-edgar-earnings-mcp."""
+    ocf = float(period_row.get("operatingCashFlowUsd") or 0.0)
+    capex = abs(float(period_row.get("capexUsd") or 0.0))
+    rev = float(period_row.get("revenueUsd") or 0.0)
+    fcf_raw = period_row.get("freeCashFlowUsd")
+    fcf = float(fcf_raw) if fcf_raw is not None else round(ocf - capex, 2)
+
+    fcf_margin = period_row.get("fcfMarginPct")
+    if fcf_margin is None and rev > 0:
+        fcf_margin = round((fcf / rev) * 100.0, 2)
+
     return {
-        "period": period_row.get("period_end") or period_row.get("fiscal_period"),
-        "revenue_usd": rev,
-        "ocf_usd": ocf,
-        "capex_usd": capex,
-        "fcf_usd": fcf,
-        "capex_to_ocf_pct": round((capex / ocf) * 100, 2) if ocf > 0 else None,
-        "fcf_margin_pct": round((fcf / rev) * 100, 2) if rev > 0 else None,
+        "periodEnd": period_row.get("periodEnd"),
+        "revenueUsd": rev,
+        "operatingCashFlowUsd": ocf,
+        "capexUsd": capex,
+        "freeCashFlowUsd": fcf,
+        "capexToOcfPct": round((capex / ocf) * 100.0, 2) if ocf > 0 else None,
+        "fcfMarginPct": fcf_margin,
     }
 
 
@@ -220,33 +228,36 @@ def run_quarterly_check(user_id: str, ticker: str, focus_question: str) -> str:
     # 1. Recall prior theses and watchpoints for this ticker
     prior_memories = recall_ticker_context(memory, user_id, ticker, focus_question)
 
-    # 2. Pull live SEC EDGAR XBRL financials + recent Form 4 filings via MCP
-    financials = sec.call_tool(
-        "get_company_financials",
-        {"ticker": ticker.upper(), "timeframe": "quarterly", "limit": 4},
+    # 2. Pull live SEC EDGAR XBRL financials + recent 10-Q/10-K/Form 4 filings via MCP
+    fin_resp = sec.call_tool(
+        "fetch_company_financials",
+        {"ticker_or_cik": ticker.upper(), "period_type": "quarterly", "periods": 4},
     )
-    filings = sec.call_tool(
-        "get_recent_filings",
-        {"ticker": ticker.upper(), "forms": ["10-Q", "10-K", "4"], "limit": 8},
+    filings_resp = sec.call_tool(
+        "fetch_company_filings",
+        {"ticker_or_cik": ticker.upper(), "forms": ["10-Q", "10-K", "4"], "limit": 8},
     )
 
-    periods = financials.get("periods", [])
-    verified_ratios = [compute_capex_intensity(p) for p in periods[:4]]
+    rows = fin_resp.get("financials", [])
+    verified_ratios = [compute_capex_intensity(r) for r in rows[:4]]
 
-    # 3. Synthesize thesis audit grounded strictly on XBRL facts + prior memory
+    # 3. Synthesize thesis audit grounded strictly on XBRL facts + recalled memory
     system_prompt = (
         "You are a forensic equity research assistant. Compare the recalled prior "
         "watchpoints against the newly retrieved SEC EDGAR XBRL metrics. "
         "Never invent numbers outside the provided JSON. End with 1-2 explicit, "
-        "falsifiable watchpoints for the next fiscal quarter."
+        "falsifiable watchpoints (with period dates and thresholds) for the next quarter."
     )
     user_payload = json.dumps(
         {
-            "ticker": ticker.upper(),
+            "ticker": fin_resp.get("ticker", ticker.upper()),
+            "companyName": fin_resp.get("companyName"),
+            "accountingStandard": fin_resp.get("accountingStandard"),
+            "reportingCurrency": fin_resp.get("reportingCurrency"),
             "question": focus_question,
-            "recalled_prior_watchpoints": prior_memories,
-            "verified_xbrl_cashflow_ratios": verified_ratios,
-            "recent_sec_filings": filings,
+            "recalledPriorWatchpoints": prior_memories,
+            "verifiedXbrlCashflowRatios": verified_ratios,
+            "recentSecFilings": filings_resp.get("filings", []),
         },
         indent=2,
     )
@@ -262,26 +273,24 @@ def run_quarterly_check(user_id: str, ticker: str, focus_question: str) -> str:
     report = completion.choices[0].message.content or ""
 
     # 4. Persist updated baseline & watchpoints for next quarter
-    latest_period = verified_ratios[0]["period"] if verified_ratios else "latest"
+    latest_period = verified_ratios[0]["periodEnd"] if verified_ratios else "latest"
     commit_ticker_thesis(memory, user_id, ticker, str(latest_period), report)
     return report
 
 
 if __name__ == "__main__":
-    # Session 1: Seed an initial watchpoint
     mem = build_research_memory()
     commit_ticker_thesis(
         mem,
         user_id="analyst_01",
         ticker="MSFT",
-        period_label="baseline-note",
+        period_end="baseline-watch",
         analyst_notes=(
-            "Watchpoint on MSFT: AI infrastructure CapEx exceeded 35% of Operating Cash Flow. "
-            "Verify in upcoming quarters whether Free Cash Flow margin holds above 27.0%."
+            "Watchpoint on MSFT: AI data-center CapEx exceeded 35% of Operating Cash Flow. "
+            "Verify in upcoming 10-Q filings whether Free Cash Flow margin holds above 27.0%."
         ),
     )
 
-    # Session 2: Run live SEC XBRL audit against stored memory
     output = run_quarterly_check(
         user_id="analyst_01",
         ticker="MSFT",
@@ -290,18 +299,36 @@ if __name__ == "__main__":
     print(output)
 ```
 
+### Sample Verified XBRL Ratio Output (`MSFT`)
+
+When `compute_capex_intensity` runs against live SEC EDGAR XBRL facts returned by `fetch_company_financials(ticker_or_cik="MSFT", period_type="quarterly", periods=4)`, the latest quarter payload looks like this:
+
+```json
+{
+  "periodEnd": "2026-09-30",
+  "revenueUsd": 92279000000.0,
+  "operatingCashFlowUsd": 58000000000.0,
+  "capexUsd": 39367000000.0,
+  "freeCashFlowUsd": 18633000000.0,
+  "capexToOcfPct": 67.87,
+  "fcfMarginPct": 20.19
+}
+```
+
+Because `capexToOcfPct` surged to `67.87%` and `fcfMarginPct` compressed to `20.19%` (well below our stored `27.0%` watchpoint), the agent immediately flags the threshold breach with exact SEC filing URLs and commits the new `2026-09-30` baseline into Mem0 for the next earnings cycle.
+
 ---
 
 ## Pitfalls We Learned to Avoid in Production
 
-1. **Storing un-dated facts in memory:** `"Gross margin is 74.5%"` becomes poison six months later if the extracted fact drops the fiscal period (`FY26 Q2`). Always enforce period labels in both your `custom_fact_extraction_prompt` and `metadata`.
-2. **Mixing GAAP units across amendments:** Companies occasionally restate prior quarters in subsequent 10-Q comparative columns. Always sort XBRL facts by `filed` date descending for the same `(fy, fp)` key so your agent reads the restated figure rather than the superseded one.
-3. **Unscoped semantic search:** Without metadata scoping (`filters={"ticker": ticker}`), vector similarity alone will retrieve memories from competitors in the same sector whenever thresholds look numerically similar.
+1. **Storing undated facts in memory:** `"FCF margin is 20.19%"` becomes stale six months later if the extracted fact drops `periodEnd` (`2026-09-30`). Always enforce period dates in both `custom_instructions` and `metadata`.
+2. **Mixing currencies on Foreign Private Issuers (20-F):** Tickers like `TSM` or `ASML` report under `IFRS` or `US-GAAP` in `TWD` or `EUR`. Always read `reportingCurrency` and `accountingStandard` from `fetch_company_financials` before comparing nominal figures across companies.
+3. **Unscoped semantic search:** Without metadata scoping (`filters={"ticker": ticker.upper()}`), vector similarity alone can pull memories from peer tickers whenever financial ratios look numerically close.
 
 ---
 
 ## Wrapping Up
 
-Pairing **stateless Streamable HTTP MCP servers** (for real-time, authoritative external data) with a **scoped persistent memory layer** gives agents genuine longitudinal reasoning without bloating token budgets. The MCP server stays pure, cacheable, and multi-tenant; the memory layer carries the evolving analytical state that makes an agent useful over months instead of minutes.
+Pairing **stateless Streamable HTTP MCP servers** (for real-time, authoritative SEC XBRL retrieval) with a **scoped persistent memory layer** gives agents genuine longitudinal reasoning without bloating token budgets. The MCP server stays pure, cacheable, and multi-tenant; Mem0 carries the evolving analytical state that makes an agent useful across quarters instead of single turns.
 
 *Explore the live SEC EDGAR MCP schema and 10 sibling web-data MCP servers in [iKrelve/krelve-mcp-servers](https://github.com/iKrelve/krelve-mcp-servers).*

@@ -20,9 +20,9 @@ Here is why browser-wrapped MCP tools fail in production, the concrete protocol 
 Traditional web scrapers optimize for batch throughput: paying an 8-second Chromium startup penalty matters very little if the job subsequently crawls 50,000 pages.
 
 AI agents invert that workload completely. An agent researching a company might call:
-1. `search_sec_filings(ticker="NVDA")`
-2. `detect_ats_and_list_jobs(company="nvidia")`
-3. `search_google_news(query="NVIDIA Blackwell supply chain")`
+1. `fetch_company_financials(ticker_or_cik="NVDA", period_type="quarterly", periods=4)`
+2. `search_company_jobs(companies=["nvidia"], keywords=["CUDA", "Distributed"])`
+3. `search_google_news(query="NVIDIA Blackwell supply chain", when="7d")`
 
 Those are bursty, single-shot, interactive RPCs. When each tool spins up Chromium:
 
@@ -54,6 +54,7 @@ The culprit is usually **JA3/JA4 TLS & HTTP/2 frame fingerprinting**, not JavaSc
 ```python
 from curl_cffi.requests import AsyncSession
 
+
 async def fetch_shopify_catalog(domain: str, limit: int = 50) -> dict:
     url = f"https://{domain}/products.json?limit={limit}"
     async with AsyncSession(impersonate="chrome") as session:
@@ -64,31 +65,37 @@ async def fetch_shopify_catalog(domain: str, limit: int = 50) -> dict:
 
 Rule of thumb from running our fleet: **default to `httpx[socks]` everywhere** for minimal wheel size and memory overhead; pull in `curl_cffi` *only* for targets where TLS fingerprinting is empirically verified as the blocker.
 
-### Pattern C: Embedded Hydration Payloads Over Full Hydration
-Even on SSR pages (like Chrome Web Store extension listings or Amazon Rufus review summaries), the data you want is almost always serialized inside an initial `<script>` state blob or a lightweight AJAX fragment—meaning you never need V8 to execute 4MB of client bundles just to read an integer user count.
+### Pattern C: Embedded Hydration Streams Over Full V8 Execution
+Even on server-rendered pages (like Chrome Web Store extension listings or Amazon's AI "Customers say" review summaries), the structured data is almost always serialized inside an initial hydration comment or `<script>` payload. For example, Amazon injects its AI review aspect counts inside `<!-- k-injected k+b64 ... -->` base64 JSON blocks—decoding those directly in Python takes ~20ms and <90MB RAM without `BeautifulSoup`, `lxml`, or V8 executing 4MB of client bundles.
 
 ---
 
 ## 3. Three Production Traps in Multi-Tenant Python MCP Servers
 
-Moving from local `stdio` MCP scripts to remote **Streamable HTTP** multi-tenant servers surfaced three bugs that documentation rarely warns you about.
+Moving from local `stdio` MCP scripts to remote **Streamable HTTP** multi-tenant servers (using `mcp==2.3.0`) surfaced three bugs that quickstart docs rarely warn you about.
 
-### Trap 1: `from __future__ import annotations` Breaking Tool Schemas
-In Python's `mcp` SDK (v2.x), tool handlers rely heavily on `Annotated[T, Field(...)]` inspected at registration time to generate JSON Schema for the LLM. If you place `from __future__ import annotations` at the top of a module where tools are registered inside a factory function, PEP 563 turns type annotations into lazy strings—causing local scope lookups or `Field` constraints (`ge=1, le=50`) to fail or silently degrade into untyped parameters.
+### Trap 1: `from __future__ import annotations` Breaking Nested Tool Schemas
+In Python's `mcp` SDK, `@mcp.tool(...)` inspects `Annotated[T, Field(...)]` signatures at registration time to generate JSON Schema for the LLM. If you place `from __future__ import annotations` at the top of a module where tools are registered as nested functions inside a `create_mcp_server()` factory, PEP 563 turns type annotations into deferred strings—causing local scope resolution on `Literal[...]` or Pydantic `Field(ge=1, le=20)` constraints to fail at runtime.
 
 **Fix:** Omit `from __future__ import annotations` in your `mcp_app.py` registration module so Pydantic evaluates `Annotated` metadata eagerly.
 
-### Trap 2: Stateful Sessions Causing Memory Leaks & Reconnect Errors
-By default, stateful HTTP sessions keep per-client state in memory and require sticky routing. Behind serverless standby proxies that scale to zero after 60 seconds of inactivity, stale `Mcp-Session-Id` headers trigger unexpected 400/404 errors when an agent resumes five minutes later.
+### Trap 2: Stateful Sessions Causing Reconnect Errors Behind Scale-to-Zero Proxies
+By default, stateful HTTP sessions keep per-client state in memory and require sticky routing. Behind serverless standby proxies that scale idle containers to zero after 60 seconds, stale `Mcp-Session-Id` headers trigger unexpected 400/404 errors when an agent resumes five minutes later.
 
-Configuring stateless JSON mode eliminates session affinity requirements completely:
+When building the ASGI app via `mcp.streamable_http_app(...)`, enable `stateless_http=True` and `json_response=True` so every JSON-RPC `POST /mcp` call is self-contained:
 
 ```python
-from mcp.server import MCPServer
+from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 mcp = MCPServer(
     name="sec-edgar-earnings-mcp",
+    title="SEC EDGAR Filings, XBRL Financials & Insider MCP Server",
+    version="1.2.0",
+)
+
+asgi_app = mcp.streamable_http_app(
+    streamable_http_path="/mcp",
     stateless_http=True,
     json_response=True,
     transport_security=TransportSecuritySettings(
@@ -98,38 +105,44 @@ mcp = MCPServer(
 ```
 
 ### Trap 3: Vague Tool Descriptions Causing Sibling Tool Collisions
-When a server exposes four related tools, agents frequently pick the wrong one (for example, calling a full-text filing search tool when they actually need normalized XBRL numbers). Every tool description should carry **explicit positive and negative routing boundaries** plus read-only MCP annotations:
+When a server exposes four related tools, agents frequently pick the wrong one (for example, calling a full-text filing search tool when they actually need normalized XBRL numbers). Every tool description should carry **explicit positive and negative routing boundaries** (`Use this tool for... Do NOT use this tool to...`) plus read-only `ToolAnnotations`:
 
 ```python
-from typing import Annotated
-from pydantic import Field
+from typing import Annotated, Any, Literal
 from mcp.types import ToolAnnotations
+from pydantic import Field
+
 
 @mcp.tool(
+    title="Fetch Company SEC XBRL Financials",
     annotations=ToolAnnotations(
-        title="Get Company XBRL Financials",
-        readOnlyHint=True,
-        destructiveHint=False,
-        idempotentHint=True,
-        openWorldHint=True,
-    )
+        title="Fetch SEC XBRL Financials",
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
 )
-async def get_company_financials(
-    ticker: Annotated[
+async def fetch_company_financials(
+    ticker_or_cik: Annotated[
         str,
-        Field(description="US stock ticker symbol (e.g., 'NVDA', 'AAPL')."),
+        Field(description="US stock ticker symbol (e.g., 'NVDA', 'AAPL', 'TSM') or numeric SEC CIK."),
     ],
     periods: Annotated[
         int,
-        Field(description="Number of annual/quarterly periods to return.", ge=1, le=12),
-    ] = 4,
-) -> dict:
-    """Extract normalized GAAP/IFRS revenue, net income, operating cash flow, CapEx,
-    and computed Free Cash Flow margins from official SEC EDGAR XBRL facts.
+        Field(ge=1, le=20, description="Number of historical fiscal periods to return (1 to 20, ordered newest first)."),
+    ] = 5,
+    period_type: Annotated[
+        Literal["annual", "quarterly"],
+        Field(description="Reporting cadence: 'annual' (10-K / 20-F / 40-F) or 'quarterly' (10-Q / 6-K)."),
+    ] = "annual",
+) -> dict[str, Any]:
+    """Extract multi-period normalized XBRL financial statements, FCF, margins, and YoY growth from official SEC EDGAR.
 
-    Use this when you need exact historical financial metrics or margin ratios.
-    Do NOT use this for searching narrative risk factors or keyword mentions inside
-    10-K prose—use `search_sec_filings_fulltext` instead.
+    Use this tool for deep fundamental analysis of one company.
+    Do NOT use this tool to compare multiple stocks at once (use `compare_companies_financials` instead),
+    to list filing URLs/Form 4 insider trades (use `fetch_company_filings` instead), or to search filing prose
+    (use `edgar_fulltext_search` instead).
     """
     ...
 ```
@@ -140,13 +153,13 @@ async def get_company_financials(
 
 Upstream web schemas drift silently. A scraper that returns an empty list `[]` with `HTTP 200` is far more dangerous to an AI agent than a hard `HTTP 500`, because the LLM will confidently hallucinate that "the company currently has zero open engineering roles."
 
-We run an automated daily canary suite (`canary_monitor.py`) that tests both upstream protocol parsers locally and live `/mcp` `tools/call` payloads in the cloud, asserting non-empty structural invariants (e.g., Apple's SEC CIK must return non-zero revenue; Greenhouse's Stripe board must return `>10` jobs). If an assertion trips, we catch and patch the protocol drift before downstream agent users notice.
+We run an automated daily canary suite (`canary_monitor.py`) that tests both upstream protocol parsers locally and live `/mcp` `tools/call` payloads in the cloud, asserting non-empty structural invariants (e.g., `NVDA`'s SEC XBRL query must return `latestRevenueUsd > 10_000_000_000`; Greenhouse's Stripe board must return `>10` open roles). If an assertion trips, we catch and patch the protocol drift before downstream agent users notice.
 
 ---
 
 ### Takeaways
 1. **Treat browser automation as a last resort**, not your default MCP transport. Pure HTTP + selective TLS impersonation cuts RAM by 75%+ and latency by 5x.
-2. **Go stateless (`stateless_http=True`)** for read-only remote MCP servers so serverless containers can scale cleanly to zero.
-3. **Write negative routing boundaries** (`Do NOT use when...`) in every tool docstring—LLMs route tools dramatically better when told where a tool stops.
+2. **Go stateless (`stateless_http=True, json_response=True`)** on `mcp.streamable_http_app(...)` for read-only remote MCP servers so serverless containers can scale cleanly to zero.
+3. **Write negative routing boundaries** (`Do NOT use this tool to...`) in every tool docstring—LLMs route tools dramatically better when told where a tool stops.
 
 *Full configuration examples and live endpoints for all 11 servers are available in [iKrelve/krelve-mcp-servers](https://github.com/iKrelve/krelve-mcp-servers).*

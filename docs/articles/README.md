@@ -8,5 +8,5 @@ By **Krelve W** ([@iKrelve](https://github.com/iKrelve) · `krelve@agentmail.to`
 2. **[Fixing Context Amnesia in Financial Agents: Pairing Live SEC EDGAR XBRL Streams with a Persistent Memory Layer](./02-stateful-sec-edgar-earnings-agent-memory.md)**  
    *Step-by-Step Python Tutorial* — Building a longitudinal equity research agent that combines live US-GAAP XBRL financials via Streamable HTTP MCP with `mem0ai` scoped memory and deterministic Python ratio guardrails.
 
-3. **[Building a Sub-2-Second Cross-Border Product Intelligence Pipeline with Streamable HTTP MCP and Python](./03-zero-browser-ecommerce-sourcing-pipeline.md)**  
+3. **[Building a Sub-4-Second Cross-Border Product Intelligence Pipeline with Streamable HTTP MCP and Python](./03-zero-browser-ecommerce-sourcing-pipeline.md)**  
    *Step-by-Step Data Engineering Tutorial* — Concurrent `httpx` orchestration across Amazon Rufus review sentiment, 1688 MTOP reverse-image factory matching (including Pillow RGB image normalization), and automated FBA gross-margin screening.

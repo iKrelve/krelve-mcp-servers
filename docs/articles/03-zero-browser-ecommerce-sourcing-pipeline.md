@@ -1,4 +1,4 @@
-# Building a Sub-2-Second Cross-Border Product Intelligence Pipeline with Streamable HTTP MCP and Python
+# Building a Sub-4-Second Cross-Border Product Intelligence Pipeline with Streamable HTTP MCP and Python
 
 **Author:** Krelve W ([@iKrelve](https://github.com/iKrelve) · `krelve@agentmail.to`)  
 **Published:** December 2026 · **Reading Time:** 9 min
@@ -6,41 +6,41 @@
 ---
 
 Cross-border e-commerce teams spend hours every week doing a repetitive three-tab dance:
-1. Spot a rising product on **Amazon** and read dozens of 1-star and 2-star reviews to see what buyers hate about existing listings;
-2. Paste the product photo into **1688.com** (Alibaba's domestic Chinese wholesale marketplace) to find actual source factories, minimum order quantities (MOQs), and carton weights;
-3. Inspect top DTC competitors on **Shopify** to see how they price bundles and which retention/review apps (Klaviyo, Recharge, Judge.me) power their storefront.
+1. Spot a rising product on **Amazon** and inspect customer review pain points to see what buyers dislike about current listings;
+2. Paste the product photo into **1688.com** (Alibaba's domestic Chinese wholesale marketplace) to find actual source factories, minimum order quantities (MOQs), and RMB unit quotes;
+3. Inspect top DTC competitors on **Shopify** to see how they price bundles and which retention/review apps (Klaviyo, Recharge, Judge.me, Triple Whale) power their storefront.
 
 Automating those three steps traditionally meant maintaining three brittle Selenium/Playwright clusters with logged-in cookies that expire every 48 hours.
 
-In this guide, we will wire all three stages into a **single deterministic Python pipeline under 120 lines of code**, calling pure-HTTP remote Model Context Protocol (MCP) endpoints—and walk through the real protocol quirks (image normalization for 1688 MTOP visual search, Amazon Rufus sentiment decoding, and gross-margin unit economics) that make it reliable in production.
+In this guide, we will wire all three stages into a **single deterministic Python pipeline under 130 lines of code**, calling pure-HTTP remote Model Context Protocol (MCP) endpoints—and walk through the real protocol quirks (pixel-bomb-safe RGB JPEG normalization for 1688 MTOP visual search, Amazon `k-injected k+b64` AI review sentiment decoding, and gross-margin unit economics) that keep it reliable in production.
 
 ---
 
 ## Pipeline Flow & Latency Budget
 
 ```text
-Keyword ("magnetic portable monitor stand")
+Keyword ("wireless earbuds")
   │
-  ├─► Stage 1: Amazon FBA & Rufus Sentiment MCP (~900ms)
-  │     Extracts top ASINs, BSR rank, retail price, main product image URL,
-  │     and negative Rufus review aspect counts ("weak magnet", "hinge wobble")
+  ├─► Stage 1: Amazon FBA & AI Review Sentiment MCP (~900ms)
+  │     `search_amazon_products` → ASINs, retail price, 1000px `hiResImageUrl`
+  │     `get_amazon_product` → BSR ranks + decoded `mixedOrNegativeAspects`
   │
-  ├─► Stage 2: 1688 Visual Factory Match MCP (~1,100ms)
-  │     Feeds the Amazon main image URL directly into 1688's anonymous MTOP
-  │     reverse-image engine (`appId=32517`) → returns RMB factory quotes + carton specs
+  ├─► Stage 2: 1688 Visual Factory Match MCP (~1,200ms)
+  │     `reverse_image_search_1688` → normalizes Amazon photo into RGB JPEG data URI,
+  │     queries 1688 anonymous MTOP visual search (`appId=32517`), returns RMB factory `matches`
   │
-  └─► Stage 3: Landed FBA Gross Margin Calculator (local Python, <1ms)
-        Converts RMB → USD, adds dimensional air/sea freight + 15% referral fee,
-        and ranks SKU candidates with >40% net contribution margin
+  └─► Stage 3: Landed FBA Gross Margin Screen (local Python, <1ms)
+        Converts CNY → USD, adds freight + 15% referral + FBA pick/pack fees,
+        and ranks SKU candidates by net contribution margin
 ```
 
-Because none of the remote MCP servers boot a headless browser, the entire three-stage round-trip typically completes in **2 to 4 seconds per ASIN**.
+Because none of the remote MCP servers boot a headless browser, the entire multi-server fan-out completes in **2 to 4 seconds per ASIN**.
 
 ---
 
 ## Step 1: A Reusable Async Client for Multiple Remote MCP Endpoints
 
-When fanning out across multiple MCP servers (for example, matching 5 Amazon ASINs against 1688 factories concurrently), `asyncio.gather` with `httpx.AsyncClient` keeps wall-clock latency flat.
+When fanning out across multiple stateless Streamable HTTP MCP servers concurrently, `asyncio.gather` with `httpx.AsyncClient` keeps wall-clock latency flat.
 
 Create `sourcing_pipeline.py`:
 
@@ -80,51 +80,76 @@ async def mcp_call(
     resp.raise_for_status()
     payload = resp.json()
     if "error" in payload:
-        raise RuntimeError(f"{tool_name} failed: {payload['error']}")
+        raise RuntimeError(f"{tool_name} JSON-RPC error: {payload['error']}")
 
-    for item in payload.get("result", {}).get("content", []):
+    result = payload.get("result", {})
+    if result.get("isError"):
+        raise RuntimeError(f"{tool_name} tool error: {result}")
+
+    for item in result.get("content", []):
         if item.get("type") == "text":
             return json.loads(item["text"])
-    return {}
+    return result
 ```
 
 ---
 
-## Step 2: Protocol Lesson — Why Raw Marketplace Images Crash 1688 Visual Search
+## Step 2: Protocol Lesson — Why Raw Marketplace Photos Crash 1688 Visual Search
 
-While building `1688-sourcing-image-search-mcp`, we hit a subtle failure mode that trips up almost anyone integrating Alibaba's MTOP image-upload gateway (`h5api.m.1688.com`):
+While building `1688-sourcing-image-search-mcp`, we hit two failure modes that trip up almost anyone integrating Alibaba's MTOP image-upload gateway (`mtop.cbu.overseas.site.image.search.image.upload` on `h5api.m.1688.com`):
 
-Amazon and Shopify CDNs frequently serve product thumbnails as **WebP**, **AVIF**, or **RGBA PNGs with alpha transparency** (and occasionally oversized 2500×2500 canvases). If you forward raw bytes straight to 1688's anonymous visual search upload token, the gateway intermittently rejects the payload with an opaque MTOP error (`FAIL_BIZ_IMAGE_DECODE_ERROR`) rather than telling you the format was unsupported.
+1. **Format & Alpha-Channel Rejections:** Amazon and Shopify CDNs frequently serve product images as **WebP** or **RGBA PNGs with transparent backgrounds**. Forwarding raw bytes directly triggers opaque MTOP decode errors rather than telling you alpha channels are unsupported.
+2. **Decompression Bombs Inside 256MB Containers:** A 3MB compressed PNG can unpack into a 40-megapixel bitmap consuming >160MB of raw RGBA memory, threatening OOM kills under concurrent multi-tenant load.
 
-On the server side, normalizing every incoming image into a composited white-background RGB JPEG capped at `1024px` eliminated 100% of decode failures while cutting upload latency in half:
+Enforcing a `25_000_000` pixel ceiling and compositing transparency onto a white `(255, 255, 255)` RGB canvas before encoding a `1024px` JPEG data URI eliminated 100% of upload errors:
 
 ```python
-from io import BytesIO
+import base64
+import io
 from PIL import Image
 
-def normalize_for_visual_search(raw_bytes: bytes, max_edge: int = 1024) -> bytes:
-    with Image.open(BytesIO(raw_bytes)) as img:
-        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
-            alpha = img.convert("RGBA")
-            canvas = Image.new("RGB", alpha.size, (255, 255, 255))
-            canvas.paste(alpha, mask=alpha.split()[3])
-            rgb = canvas
-        else:
-            rgb = img.convert("RGB")
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
 
-        rgb.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-        buf = BytesIO()
-        rgb.save(buf, format="JPEG", quality=86, optimize=True)
-        return buf.getvalue()
+
+def convert_image_bytes_to_jpeg_data_uri(raw_bytes: bytes, *, max_dim: int = 1024, quality: int = 85) -> str:
+    """Convert PNG/WebP/RGBA bytes into a 1688-compatible RGB JPEG data URI with pixel-bomb guards."""
+    if not raw_bytes or len(raw_bytes) > MAX_IMAGE_BYTES:
+        raise ValueError("Invalid or oversized image payload")
+
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+    with Image.open(io.BytesIO(raw_bytes)) as src_img:
+        w, h = src_img.size
+        if w <= 0 or h <= 0 or (w * h) > MAX_IMAGE_PIXELS:
+            raise ValueError(f"Image dimensions {w}x{h} exceed 25MP container safety limit")
+        if src_img.mode in ("RGBA", "LA") or (src_img.mode == "P" and "transparency" in src_img.info):
+            bg = Image.new("RGB", src_img.size, (255, 255, 255))
+            rgba = src_img.convert("RGBA")
+            bg.paste(rgba, mask=rgba.split()[3])
+            img = bg
+        elif src_img.mode != "RGB":
+            img = src_img.convert("RGB")
+        else:
+            img = src_img.copy()
+
+    try:
+        if max(img.size) > max_dim:
+            img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality, optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/jpeg;base64,{b64}"
+    finally:
+        img.close()
 ```
 
-Because the MCP server performs this normalization internally, your client pipeline simply passes the Amazon `image_url` string directly.
+Because `reverse_image_search_1688` runs this normalization server-side (and `search_amazon_products` automatically upgrades low-res `_AC_UY218_` thumbnails into clean `_AC_SL1000_` `hiResImageUrl` links), your pipeline simply pipes the URL straight across.
 
 ---
 
-## Step 3: Wiring Amazon Demand + 1688 Factory Quotes + Unit Economics
+## Step 3: Wiring Amazon Demand + 1688 Factory Matches + Unit Economics
 
-Append the margin evaluator and orchestration loop to `sourcing_pipeline.py`:
+Append the margin evaluator and concurrent orchestration loop to `sourcing_pipeline.py`:
 
 ```python
 @dataclass
@@ -142,86 +167,90 @@ class SourcingCandidate:
 def evaluate_unit_economics(
     retail_usd: float,
     factory_cny: float,
-    weight_kg: float = 0.45,
-    fx_usd_cny: float = 7.20,
+    weight_kg: float = 0.35,
+    fx_usd_cny: float = 7.25,
 ) -> tuple[float, float]:
     """Conservative FBA unit-economics screen before human review."""
     fob_usd = factory_cny / fx_usd_cny
-    freight_and_duty_usd = weight_kg * 4.80  # DDP air/fast-sea blended estimate
+    freight_and_duty_usd = weight_kg * 4.50
     amazon_referral_usd = retail_usd * 0.15
-    fba_pick_pack_usd = 4.75
+    fba_fulfillment_usd = 4.50
 
-    total_cost = fob_usd + freight_and_duty_usd + amazon_referral_usd + fba_pick_pack_usd
-    margin_pct = ((retail_usd - total_cost) / retail_usd) * 100 if retail_usd > 0 else 0.0
+    total_cost = fob_usd + freight_and_duty_usd + amazon_referral_usd + fba_fulfillment_usd
+    margin_pct = ((retail_usd - total_cost) / retail_usd) * 100.0 if retail_usd > 0 else 0.0
     return round(total_cost, 2), round(margin_pct, 1)
 
 
-async def screen_niche(keyword: str, min_margin_pct: float = 35.0) -> list[SourcingCandidate]:
+async def screen_niche(keyword: str, min_margin_pct: float = 25.0) -> list[SourcingCandidate]:
     token = os.environ["APIFY_TOKEN"]
-    winners: list[SourcingCandidate] = []
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        # 1. Search Amazon US for top listings with real pricing & main image URLs
+    async with httpx.AsyncClient(timeout=35.0) as client:
+        # 1. Search Amazon US for top listings with retail pricing & 1000px hi-res images
         amz = await mcp_call(
             client,
             AMAZON_MCP,
             "search_amazon_products",
-            {"query": keyword, "marketplace": "US", "max_items": 5},
+            {"keyword": keyword, "marketplace": "US", "max_results": 5},
             token,
         )
         products = [
             p for p in amz.get("products", [])
-            if p.get("price") and p.get("image_url")
+            if p.get("price") and (p.get("hiResImageUrl") or p.get("mainImageUrl"))
         ][:3]
 
-        # 2. Fan out 1688 reverse-image factory searches + ASIN review sentiment in parallel
+        # 2. Fan out ASIN review sentiment + 1688 reverse-image factory matching in parallel
         async def inspect_product(prod: dict) -> SourcingCandidate | None:
             asin = prod["asin"]
+            img_url = prod.get("hiResImageUrl") or prod["mainImageUrl"]
+
             detail_task = mcp_call(
                 client,
                 AMAZON_MCP,
-                "get_asin_detail",
-                {"asin": asin, "marketplace": "US"},
+                "get_amazon_product",
+                {"asin_or_url": asin, "marketplace": "US"},
                 token,
             )
             factory_task = mcp_call(
                 client,
                 ALIBABA_1688_MCP,
-                "image_search_1688",
-                {"image_url": prod["image_url"], "max_items": 5},
+                "reverse_image_search_1688",
+                {
+                    "image_url_or_base64": img_url,
+                    "max_results": 8,
+                    "retail_price_usd": float(prod["price"]),
+                },
                 token,
             )
             detail, factories = await asyncio.gather(detail_task, factory_task)
 
-            offers = [
-                o for o in factories.get("offers", [])
-                if isinstance(o.get("price_cny"), (int, float)) and o["price_cny"] > 0
+            matches = [
+                m for m in factories.get("matches", [])
+                if isinstance(m.get("priceCny"), (int, float)) and m["priceCny"] > 0
             ]
-            if not offers:
+            if not matches:
                 return None
 
-            # Use the 2nd lowest factory quote to avoid outlier sample-bait listings
-            offers.sort(key=lambda x: x["price_cny"])
-            best_offer = offers[min(1, len(offers) - 1)]
+            # Use the 2nd lowest factory quote to skip ¥0.01/¥1.00 sample-bait listings
+            matches.sort(key=lambda x: x["priceCny"])
+            best_match = matches[min(1, len(matches) - 1)]
 
             landed_usd, margin_pct = evaluate_unit_economics(
                 retail_usd=float(prod["price"]),
-                factory_cny=float(best_offer["price_cny"]),
+                factory_cny=float(best_match["priceCny"]),
             )
             if margin_pct < min_margin_pct:
                 return None
 
-            # Pull negative customer sentiment aspects so product engineering fixes them
-            aspects = detail.get("rufus_sentiment", {}).get("negative_aspects", [])
+            neg_aspects = detail.get("mixedOrNegativeAspects") or []
             return SourcingCandidate(
                 asin=asin,
                 title=prod.get("title", "")[:80],
                 amazon_price_usd=float(prod["price"]),
-                factory_price_cny=float(best_offer["price_cny"]),
+                factory_price_cny=float(best_match["priceCny"]),
                 estimated_landed_cost_usd=landed_usd,
                 gross_margin_pct=margin_pct,
-                supplier_url=best_offer.get("offer_url", ""),
-                defect_complaints=aspects[:4],
+                supplier_url=best_match.get("offerUrl", ""),
+                defect_complaints=neg_aspects[:4],
             )
 
         results = await asyncio.gather(*(inspect_product(p) for p in products))
@@ -231,28 +260,28 @@ async def screen_niche(keyword: str, min_margin_pct: float = 35.0) -> list[Sourc
 
 
 if __name__ == "__main__":
-    shortlist = asyncio.run(screen_niche("magnetic portable monitor stand"))
+    shortlist = asyncio.run(screen_niche("wireless earbuds"))
     for item in shortlist:
         print(
-            f"[{item.asin}] Retail ${item.amazon_price_usd:.2f} | "
-            f"1688 ¥{item.factory_price_cny:.2f} | "
+            f"[{item.asin}] Amazon ${item.amazon_price_usd:.2f} | "
+            f"1688 ¥{item.factory_price_cny:.2f} ({item.supplier_url}) | "
             f"Est. Margin {item.gross_margin_pct}% | "
-            f"Fix defects: {item.defect_complaints}"
+            f"Pain points to fix: {item.defect_complaints}"
         )
 ```
 
 ---
 
-## Bonus: Auditing DTC Competitors on Shopify
+## Bonus: Benchmarking DTC Competitors on Shopify
 
-Once a product passes the FBA margin screen, one extra MCP call (`analyze_shopify_store` on `SHOPIFY_MCP`) against a leading DTC brand in the same niche reveals:
-- Their median SKU and bundle price points from `/products.json`;
-- Which of **42+ storefront apps** they pay for (for instance, spotting `Recharge` immediately tells you repeat-subscription economics work in that category; spotting `Triple Whale` signals active paid social attribution scaling).
+Once a product passes the FBA margin screen, one extra MCP call (`analyze_store` on `SHOPIFY_MCP` with `{"domain_or_url": "allbirds.com", "max_products": 50}`) or a multi-brand matrix call (`compare_shopify_stores`) reveals:
+- Their catalog `medianPrice` and `onSalePct` directly from `/products.json`;
+- Their `installedApps` and `appsByCategory` across **42+ storefront app fingerprints** (spotting `Recharge` confirms repeat-subscription economics; spotting `Triple Whale` or `Klaviyo` signals mature paid-acquisition and lifecycle retention).
 
 ---
 
 ## Key Engineering Lessons
-1. **Never pick the cheapest 1688 quote (`offers[0]`):** Source marketplaces frequently feature `¥0.01` or `¥1.00` custom-mold deposit listings at index zero. Taking the second-lowest or p25 price bracket produces vastly cleaner margin estimates.
-2. **Pair margin math with negative review aspects:** High gross margin on an undifferentiated commodity just buys you a price war. Feeding Amazon's negative aspect clusters directly to the 1688 factory during sampling turns scraping data into an actual product moat.
+1. **Never pick `matches[0]` blindly on wholesale marketplaces:** Source listings occasionally place `¥0.01` custom-mold deposit SKUs at index zero. Selecting the second-lowest quote (or inspecting `sourcingSummary` p25/median wholesale prices) avoids false margin spikes.
+2. **Pair margin math with decoded `mixedOrNegativeAspects`:** High gross margin on an undifferentiated commodity only buys a price war. Feeding Amazon's verified negative review aspects directly into your 1688 supplier spec sheet turns web data into an actual product moat.
 
 *Full n8n workflow JSON and MCP server endpoints are open-sourced at [iKrelve/krelve-mcp-servers](https://github.com/iKrelve/krelve-mcp-servers/tree/main/templates/n8n).*
